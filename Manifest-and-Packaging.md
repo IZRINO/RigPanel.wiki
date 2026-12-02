@@ -17,7 +17,7 @@ presets/demo.json
 
 ## TOML 字段
 
-清单、`[match]`、`[hid]` 和能力项都会拒绝未知字段。两种包格式均支持清单 v1 和 v2。`schema_version = 1` 要求省略 `version`、`device_image` 和 `eq_presets`。`schema_version = 2` 要求填写 `version`，资源声明限 ZIP。可选字段省略时取空值 `None`。
+清单、`[match]`、`[hid]` 和能力项都会拒绝未知字段。两种包格式均支持清单 v1 和 v2。`schema_version = 1` 要求省略 `version`、`device_image` 和 `eq_presets`。`schema_version = 2` 要求填写 `version`，资源声明限 ZIP。
 
 | 顶层键 | 要求与取值 |
 | --- | --- |
@@ -51,7 +51,7 @@ presets/demo.json
 
 `access = "read"` 表示 `Read + Inspect`，也可写作 `["read"]`。`"adjust"` 和 `"onboard"` 在读取之外分别声明 `Write + Adjust` 和 `Write + Onboard`，也可写作 `["read", "adjust"]` 和 `["read", "onboard"]`，两元素顺序任意。`readback` 必填，接受 `exact` 或 `unavailable`，可写能力必须用 `exact`。外部清单支持的操作只有读取和写入。
 
-外部清单若包含 `scope`、`atomic_unit` 或 `evidence`，会因未知字段而被拒绝。宿主固定以物理设备作为能力的作用域和原子单元，证据引用为 `None`。请把型号级协议证据放在插件开发记录中。设备操作还须通过宿主可信策略和对应授权，能力声明只决定静态描述和值约束。
+外部清单若包含 `scope`、`atomic_unit` 或 `evidence`，会因未知字段而被拒绝。宿主固定以物理设备作为能力的作用域和原子单元。请把型号级协议证据放在插件开发记录中。设备操作还须通过宿主可信策略和对应授权，能力声明只决定静态描述和值约束。
 
 ## 只读枚举 HID 集合
 
@@ -62,15 +62,17 @@ cargo run --locked -p rigpanel-cli -- hid list --toml
 
 Windows 上，`hid list` 使用零访问权限的描述符句柄读取 HID 顶级集合元数据。普通输出按型号和集合字段合并计数，显示 VID/PID、接口号、UsagePage/Usage、报告长度和已证实的报告 ID。缺少证据的字段显示未知，多 ID 的方向列出已证实的 ID。
 
-`--toml` 在 stdout 输出可独立复制的 `[match]` 和 `[hid]` 片段。生成片段需要证实 USB 父链、VID/PID、接口号、UsagePage/Usage，以及输入和输出方向各自的报告长度和唯一报告 ID。证实 USB 父链时填写 `connection = "usb"`。报告长度包含报告 ID 所在字节，字段须符合上表约束。证据不全的条目及原因走 stderr。
+`--toml` 只为证据完整且符合清单约束的集合生成片段，在 stdout 输出可独立复制的 `[match]` 和 `[hid]`。生成片段需要证实 USB 父链、VID/PID、接口号、UsagePage/Usage，以及输入和输出方向各自的报告长度和唯一报告 ID。证实 USB 父链时填写 `connection = "usb"`。报告长度包含报告 ID 所在字节。证据不全的条目及原因走 stderr。
 
-每组片段对应一组清单候选字段，复制前仍需核对集合用途和实际协议。枚举完成时退出 `0`（含没有集合或可复制片段的情况）。枚举整体失败、平台不支持或参数无效时退出 `1`。[HID 只读验收](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md#hid-集合只读复验)
+每组片段对应一组清单候选字段，复制前仍需核对集合用途和实际协议。枚举完成时退出 `0`（含没有集合或可复制片段的情况）。枚举整体失败、平台不支持或参数无效时退出 `1`。
 
 ## 设备图和预设库
 
 `device_image` 指向 `assets/` 中的 `.png` 或 `.webp`，`eq_presets` 指向 `presets/` 中的 `.json`。可用子目录，声明须逐字符匹配一个实际文件条目。声明路径违反规则或指向缺失条目时，静态加载会拒绝整个包。合法路径上的字节随包保留，桌面按插件 ID 和指纹复查后读取。
 
-设备图接受单帧 PNG 和 WebP，建议用透明背景。宽、高各为 `1–2048` 像素，面积至多 `2,097,152` 像素。预检拒绝 APNG 和动画 WebP，读 PNG 时移去 `iCCP`、`iTXt`、`tEXt` 和 `zTXt` 块。解码失败、帧数或尺寸不符时，桌面卡片回退到内置图（如有）或设备类别线稿，尺寸检查允许宽高对调。
+`plugin check` 在创建 Luau VM 前预检包内显式声明的 `device_image` 和 `eq_presets`。图像预检完整解码单帧像素流并核对尺寸，RGBA8 像素缓冲区限 8 MiB，核验结束即释放。预设库按下述格式和约束校验。图像或预设无效时，命令输出失败原因并退出 `1`。[测试与排错](Testing-and-Troubleshooting)
+
+设备图接受单帧 PNG 和 WebP，建议用透明背景。宽、高各为 `1–2048` 像素，面积至多 `2,097,152` 像素。预检拒绝 APNG 和动画 WebP，读 PNG 时移去 `iCCP`、`iTXt`、`tEXt` 和 `zTXt` 块。发现和导入沿用包结构与声明路径校验。设备页加载图片失败时，卡片回退到内置图（如有）或设备类别线稿，桌面尺寸检查允许宽高对调。
 
 v1 ZIP 可以保留符合路径规则的资源文件并纳入指纹。旧查找接口依次查找 `assets/device.webp`、`assets/device.png`，桌面则读取 v2 显式声明的图片和预设。v1 设备卡显示设备类别线稿。
 
@@ -192,7 +194,7 @@ with fixture_path.open('x', encoding='utf-8') as output:
 '@ | python -
 ```
 
-`plugin check` 打印插件 ID、指纹和两项声明能力，覆盖静态包结构与 Luau 模块加载。`plugin test` 用假 HID 夹具核对原有固件用例和新增的合成 PEQ 读值。资源内容另在桌面加载时校验。导入这个 ZIP 后，可在「我的设备」点设备卡进入「插件附带」预览，无需连接设备。
+`plugin check` 验证包结构、声明资源及 Luau 模块导出，成功后打印插件 ID、指纹和两项声明能力。`plugin test` 用假 HID 夹具核对原有固件用例和新增的合成 PEQ 读值。导入这个 ZIP 后，可在「我的设备」点设备卡进入「插件附带」预览，无需连接设备。
 
 ```powershell
 cargo run --locked -p rigpanel-cli -- plugin check .\demo.rgp
@@ -229,3 +231,4 @@ F(完整分发文件字节)
 - 单文件和 ZIP 的解析、路径限制与指纹见 [包加载器](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/loader.rs) 和 [加载器回归测试](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/tests/loader.rs)。
 - 设备图与预设校验见 [资源格式](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/resources.rs) 和 [平台资源加载](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/package_resources.rs)。
 - 授权与离线校验见 [外部包授权](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/external.rs) 和 [离线开发命令](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/plugin_management/offline.rs)。
+- HID 枚举实现和复验步骤见 [CLI 集合枚举](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/hid.rs) 和 [测试指南](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md)。

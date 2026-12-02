@@ -1,12 +1,22 @@
 # 10 分钟写出第一个 RigPanel 插件
 
-这个例子用合成 VID/PID 和 HID 报文模拟固件版本 `0.1`，全程无需连接真实设备。使用 Windows 11 x64 上带「插件管理」的 RigPanel 桌面版，或在 RigPanel 源码仓库根目录用 Cargo 调用 CLI。为实机开发时，按已核实的型号和 HID 集合填写清单。
+这个例子用合成 VID/PID 和 HID 报文模拟固件版本 `0.1`，全程无需连接真实设备。使用 Windows 11 x64 上带「插件管理」的 RigPanel 桌面版，或在 RigPanel 源码仓库根目录用 Cargo 调用 CLI。
+
+## 为真实设备查清单字段
+
+为实机开发时，可用 `rigpanel-cli hid list --toml` 只读枚举 Windows HID 集合。通过 Cargo 调用时，在仓库根目录执行下列命令。
+
+```powershell
+cargo run --locked -p rigpanel-cli -- hid list --toml
+```
+
+证据完整的集合会输出一组 `[match]` 和 `[hid]` 候选字段。查看 VID/PID、接口、UsagePage/Usage、报告长度和报告 ID，核实目标后再填入插件清单。字段不足时可用 `hid list` 查看元数据和原因。下面的模拟示例仍使用合成字段。[只读枚举 HID 集合](Manifest-and-Packaging#只读枚举-hid-集合)
 
 ## 路径 A · 用桌面模板开始（推荐）
 
 1. 在「我的设备」点「插件」进入「插件管理」，再点「新建模板」。设备名称填 `RigPanel Wiki Demo`，VID 填 `FFFF`，PID 填 `0001`，选择设备品类和供电方式后点「生成模板」。在表单里，VID 和 PID 各填四位十六进制字符，数值不能为零。
 2. 点「打开目录」。生成的 `local.usb-ffff-0001.rgp.luau`（重名时带数字后缀）和 `rigpanel.d.luau` 在插件目录 `%LOCALAPPDATA%\RigPanel\plugins\`。模板已进入外部插件列表，可以通过模块校验。回调和 HID 字段还需填写。
-3. 用 VS Code 打开该文件夹，安装 **Luau Language Server**（扩展 ID `JohnnyMorganz.luau-lsp`）。将以下配置合入工作区的 `.vscode/settings.json`，`rigpanel.d.luau` 路径以打开的文件夹为准。重新打开 `.rgp.luau`，输入 `rigpanel.` 查看补全。[类型声明](https://github.com/IZRINO/RigPanel/blob/main/docs/rigpanel.d.luau) · [扩展配置](https://github.com/JohnnyMorganz/luau-lsp/blob/main/editors/code/package.json)
+3. 用 VS Code 打开该文件夹，安装 **Luau Language Server**（扩展 ID `JohnnyMorganz.luau-lsp`）。将以下配置合入工作区的 `.vscode/settings.json`，`rigpanel.d.luau` 路径以打开的文件夹为准。重新打开 `.rgp.luau`，输入 `rigpanel.` 查看补全。
 
 ```json
 {
@@ -56,6 +66,7 @@ local function read(hid: HidHandle, capability: string): (RigPanelValue, RigPane
     if capability ~= "device.firmware_version" then
         return rigpanel.err("unsupported_capability")
     end
+    rigpanel.log("debug", "Query firmware version")
     local request = buffer.fromstring(string.char(0x01, 0x10))
     local reply = hid.query(request, function(report)
         return buffer.readu8(report, 1) == 0x10
@@ -99,26 +110,36 @@ return plugin
 
 ## 用 CLI 校验和测试
 
-在 RigPanel 源码仓库根目录执行这两条命令。示例假定两份文件也在当前目录。走模板路线时将 `.\demo.rgp.luau` 换成生成的模板路径，夹具路径也按保存位置填写。使用安装包附带的 CLI 时，可从安装目录调用 `.\rigpanel-cli.exe`，接上从 `plugin` 开始的命令和相应文件路径。
+在 RigPanel 源码仓库根目录执行下列命令。示例假定两份文件也在当前目录。走模板路线时将 `.\demo.rgp.luau` 换成生成的模板路径，夹具路径也按保存位置填写。使用安装包附带的 CLI 时，可从安装目录调用 `.\rigpanel-cli.exe`，接上从 `plugin` 开始的命令和相应文件路径。
 
 ```powershell
-cargo run --locked -p rigpanel-cli -- plugin check .\demo.rgp.luau
-cargo run --locked -p rigpanel-cli -- plugin test .\demo.rgp.luau --fixture .\demo.fixture.json --trace
+cargo run --locked -p rigpanel-cli -- plugin check .\demo.rgp.luau --log-level debug
+cargo run --locked -p rigpanel-cli -- plugin test .\demo.rgp.luau --fixture .\demo.fixture.json --trace --log-level debug
 ```
 
-`check` 初始化模块并列出 `plugin_id`、`content_sha256` 和声明能力。对路径 B 应看到 `example.wiki-demo` 和 `device.firmware_version`。`test` 用假 HID 跑回调，成功时显示 `device.firmware_version：通过`，退出码为 `0`。`--trace` 在 stderr 显示本次假 HID 时间轴。[日志与 HID Trace](Testing-and-Troubleshooting#日志与-hid-trace) · [保存后自动重跑](Testing-and-Troubleshooting#保存后自动重跑)
+`check` 先预检声明的资源，再初始化模块并列出 `plugin_id`、`content_sha256` 和声明能力。对路径 B 应看到 `example.wiki-demo` 和 `device.firmware_version`。`test` 用假 HID 跑回调，成功时显示 `device.firmware_version：通过`，退出码为 `0`。测试时用 `--log-level debug` 可在 stderr 看到示例的查询日志，`--trace` 开启假 HID 时间轴。[日志与 HID Trace](Testing-and-Troubleshooting#日志与-hid-trace)
+
+`watch` 启动或检测到插件、夹具保存时先跑校验，通过后运行夹具测试。带夹具时默认开启 HID Trace。按 Ctrl+C 停止监听。[保存后自动重跑](Testing-and-Troubleshooting#保存后自动重跑)
+
+```powershell
+cargo run --locked -p rigpanel-cli -- plugin watch .\demo.rgp.luau --fixture .\demo.fixture.json
+```
 
 ## 在桌面导入和测试
 
 1. 手写的包点「插件管理 → 导入插件」，选择 `demo.rgp.luau`。在「导入预览」核对 `example.wiki-demo`、VID/PID、声明能力和完整 SHA-256。指纹应与 `check` 的 `content_sha256` 一致。点「确认导入」会保存生成预览时读取的包。如果在预览期间改过源文件，请重新选择。模板生成的插件可直接进入下一步。
 2. 在该外部插件条目点「校验」，应看到「离线校验通过」。再点「运行离线测试」，选择 `demo.fixture.json`，应看到「离线测试通过」。标有「仅供离线验证」的插件也可以执行这两步。
-3. 更新时编辑插件目录之外的分发副本，例如给脚本加一行注释，保持 `plugin_id` 不变。再次导入会显示新 SHA-256，点「替换插件」可原子替换现有包。旧操作授权随替换失效，导入同 ID 且指纹相同的包时会保留现有包和授权。替换后再跑一次校验和夹具。
+3. 应用在当前桌面会话中按插件记住上次选定的夹具。修改已列出的插件包后，点「重载并重跑上次测试」，先校验当前包，再用记住的夹具测试。重启应用后重新选择夹具。
+4. 点「调试输出」展开或收起抽屉，查看最近一次操作的日志、可用的 VM 错误位置和测试的假 HID Trace。[桌面调试输出](Testing-and-Troubleshooting#桌面调试输出)
+5. 编辑插件目录外的分发副本时，保持 `plugin_id` 不变。再次导入会显示新 SHA-256，点「替换插件」可原子替换现有包。旧操作授权随替换失效，导入同 ID 且指纹相同的包时会保留现有包和授权。同一桌面会话中，替换后可继续重跑上次选过的夹具。
 
-用同一份脚本和夹具可继续打包含 EQ 预设的 `.rgp`。需要写入断言时，参考仓库的 PureAural 示例。[打包步骤](Manifest-and-Packaging#将快速入门示例打成-v2-zip) · [PureAural 脚本](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-demo.rgp.luau) · [PureAural 夹具](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-demo.fixture.json)
+用同一份脚本和夹具可继续打包含 EQ 预设的 `.rgp`。需要写入断言时，参考页底的 PureAural 示例。[打包步骤](Manifest-and-Packaging#将快速入门示例打成-v2-zip)
 
 ## 源码参考
 
 - [桌面插件管理](https://github.com/IZRINO/RigPanel/blob/main/crates/desktop/src/panel/plugin_management.rs) · [桌面界面](https://github.com/IZRINO/RigPanel/blob/main/crates/desktop/src/panel/plugin_management/view.rs)
 - [模板生成](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/plugin_management/template.rs) · [导入与替换](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/plugin_management.rs)
 - [单文件加载](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/loader.rs) · [离线夹具执行](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/plugin_management/offline.rs)
-- [CLI 校验和测试](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/plugin.rs) · [安装包文件清单](https://github.com/IZRINO/RigPanel/blob/main/installer/rigpanel.iss)
+- [CLI 离线命令](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/plugin.rs) · [HID 集合枚举](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/hid.rs) · [安装包文件清单](https://github.com/IZRINO/RigPanel/blob/main/installer/rigpanel.iss)
+- [类型声明](https://github.com/IZRINO/RigPanel/blob/main/docs/rigpanel.d.luau) · [Luau Language Server 扩展配置](https://github.com/JohnnyMorganz/luau-lsp/blob/main/editors/code/package.json)
+- [PureAural 示例插件](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-demo.rgp.luau) · [示例夹具](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-demo.fixture.json)

@@ -8,10 +8,10 @@
 
 | 参数 | 用途与前置条件 |
 | --- | --- |
-| `plugin check <包路径> [--log-level <级别>]` | 校验 `.rgp.luau` 或 `.rgp` 的格式、清单、已声明资源和 Luau 模块。通过时输出 `plugin_id`、`content_sha256` 和声明能力。 |
-| `plugin test <包路径> --fixture <JSON 路径> [--trace] [--log-level <级别>]` | 在假 HID 会话运行用例，逐项输出通过或失败。 |
+| `plugin check <包路径> [--log-level <级别>]` | 校验 `.rgp.luau` 或 `.rgp` 的格式与清单，预检已声明的资源，再检查 Luau 模块。通过时输出 `plugin_id`、`content_sha256` 和声明能力。 |
+| `plugin test <包路径> --fixture <JSON 路径> [--trace] [--log-level <级别>]` | 在假 HID 会话运行用例，逐项输出通过或失败，可另外开启离线报文时间轴。 |
 | `plugin watch <包路径> [--fixture <JSON 路径>] [--no-trace] [--log-level <级别>]` | 在 Windows 上监听所选文件，保存后重跑离线校验及可选的夹具测试。 |
-| `hid list [--toml]` | 只读枚举 Windows HID 顶级集合，可输出清单候选片段。[枚举和复制条件](Manifest-and-Packaging#只读枚举-hid-集合) |
+| `hid list [--toml]` | 只读枚举 Windows HID 顶级集合的元数据。`--toml` 仅为证据完整的集合输出清单候选片段。[枚举和复制条件](Manifest-and-Packaging#只读枚举-hid-集合) |
 | `scan` | 枚举 Windows 设备并列出静态校验通过的本地插件及在线、授权状态。外部条目还显示 `content_sha256`、声明能力及是否支持设备检查（`inspect`），设备离线时仍可列出。 |
 | `install <插件 ID>` | 为随附插件授予设备检查权限。首次启用需要连接匹配设备。 |
 | `install <插件 ID> --sha256 <内容指纹>` | 为当前用户的指定外部包授予 `inspect`。使用从 `scan` 核对过的 `content_sha256`，即 64 个小写十六进制字符。首次启用需要宿主支持该包至少一项实机操作，且有匹配设备在线。 |
@@ -24,6 +24,8 @@
 
 更改一行注释、换行或重新打包造成字节变化时，重新检查、扫描并核对新指纹，再授予需要的权限。`install --sha256` 接收由 `check` 或 `scan` 输出的 `content_sha256`，这个指纹覆盖清单、脚本、资源及分发包原始字节。[清单与打包](Manifest-and-Packaging)
 
+`hid list --toml` 将候选片段写到 stdout，未生成片段的原因和枚举诊断走 stderr。枚举完成即退出 `0`，包括未发现集合或没有候选片段。参数无效、枚举失败或平台不受支持时退出 `1`。
+
 ## 日志与 HID Trace
 
 在仓库根目录运行下面的示例，可把日志采集阈值设为 `debug`，并为夹具测试开启 HID Trace。
@@ -35,9 +37,9 @@ cargo run --locked -p rigpanel-cli -- plugin test plugins/examples/pureaural-dem
 
 `check` 和 `test` 默认采集 `info` 及以上的 `rigpanel.log` 消息。用 `--log-level` 设置最低采集级别，取值为 `trace`、`debug`、`info`、`warn`、`error`。`--log-level trace` 采集全部日志等级，`test --trace` 独立开启假 HID 时间轴。[Luau 日志 API](Luau-API-and-Sandbox#离线日志)
 
-校验摘要与逐项测试结果走 stdout。日志、可用的 Luau 源码行和调用栈、HID Trace 走 stderr。时间轴显示查询、发送、候选输入的匹配结果和首个报文差异，报告 ID 在偏移 `0`。达到诊断预算上限时会标记为截断。校验和测试成功退出 `0`，失败退出 `1`。
+校验摘要与逐项测试结果走 stdout，失败用例保留阶段和错误码。失败提示与诊断走 stderr，包括日志、可用的 Luau 源码行和调用栈，以及按需开启的 HID Trace。时间轴显示查询、发送、候选输入的匹配结果和首个报文差异，报告 ID 在偏移 `0`。达到诊断预算上限时会标记为截断。校验成功或全部用例通过时退出 `0`，失败或参数错误时退出 `1`。
 
-离线诊断中的自由文本和报文字节仅供本地排查。公开故障报告使用最小合成夹具和已核对的型号级信息。[诊断数据边界](https://github.com/IZRINO/RigPanel/blob/main/docs/adr/0007-offline-plugin-diagnostics.md)
+按 ADR 0007，离线诊断中的自由文本和报文字节仅供本地排查。公开故障报告使用最小合成夹具和已核对的型号级信息。
 
 ## 保存后自动重跑
 
@@ -47,7 +49,15 @@ cargo run --locked -p rigpanel-cli -- plugin watch plugins/examples/pureaural-de
 
 `watch` 启动即运行一轮。只提供包路径时，每轮仅运行 `check`。指定 `--fixture` 时同时监听包和夹具，每轮冻结两份文件的字节，`check` 通过后用同一份包运行 `test`。运行中的文件变更合并到下一轮。直接保存、原子替换、移除和重建后，默认在最后一次目标文件变更 300 ms 后重跑。单轮读取、校验或测试失败后继续监听。
 
-`watch` 默认从 `debug` 采集日志。带夹具时默认开启 HID Trace，可用 `--no-trace` 关闭。输出沿用 `check` 和 `test` 的约定。按 Ctrl+C 停止调度并回收本轮 worker，回收成功时退出 `0`。监听发生终止性错误或回收待确认时退出 `1`。[项目测试指南](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md#luau-插件离线验证)
+`watch` 默认从 `debug` 采集日志。带夹具时默认开启 HID Trace，可用 `--no-trace` 关闭。输出沿用 `check` 和 `test` 的约定。按 Ctrl+C 停止调度并回收本轮 worker，回收成功时退出 `0`。监听发生终止性错误或回收待确认时退出 `1`。
+
+## 桌面调试输出
+
+在「插件管理」展开「调试输出」抽屉，查看本次桌面会话中最近一次主动发起的插件操作。离线校验、测试和组合重跑可显示日志及可用的 Luau 源码行和调用栈，离线测试还会采集假 HID Trace。离开管理页后记录仍保留，后台刷新和托盘轮询不会覆盖它。点击「清空」可移除记录。
+
+离线操作默认采集 `debug` 及以上日志，抽屉的「显示级别」默认是 `info`。切到 `debug` 可立即查看本轮已采集的 `debug` 日志。要看 `trace`，先切到 `trace` 再发起一次离线操作。若本轮按 `debug` 采集，抽屉会提示重跑后才能查看更低级别的日志。组合重跑的校验和测试使用同一采集级别。[桌面离线测试步骤](Quickstart-First-Plugin#在桌面导入和测试)
+
+「复制摘要」只复制来源、阶段、操作、错误码、事件计数和截断状态。离线记录有详情时，可选择「复制离线原文」，确认敏感数据提示后复制本轮已采集的日志、VM 错误详情和假 HID Trace。原文已裁剪并转义，仍需检查内容后再分享。实机检查、读取和提交只显示并可复制宿主生成的白名单摘要。
 
 ## 夹具格式
 
@@ -78,7 +88,7 @@ cargo run --locked -p rigpanel-cli -- plugin watch plugins/examples/pureaural-de
 | `record` | 对象内每个字段仍带类型标签。例如 `power.battery` 用 `{"record":{"percent":{"integer":70},"charging":{"bool":false}}}`，整数百分比为 0–100，记录键须唯一。 |
 | `list` | `{"list":[{"integer":1}]}` 可解析为标准 `Value`，在当前外部能力的夹具中可作为错类型的 `reject`。 |
 
-`request` 与 `replies` 的每项均为成对十六进制数字，接受大小写，省略 `0x` 和空格。输出从 `output_report_id` 开始，长度为 1 至 `output_bytes` 字节。夹具精确匹配脚本递交的字节，Windows 补零发生在真机传输层。有效输入从 `input_report_id` 开始，长度恰为 `input_bytes`。一次查询选取第一个被匹配函数接受的回复，该交换内的其余候选随本次查询丢弃。[Windows 补零规则](https://github.com/IZRINO/RigPanel/blob/main/docs/plugin-development.md#模块契约与在线范围)
+`request` 与 `replies` 的每项均为成对十六进制数字，接受大小写，省略 `0x` 和空格。输出从 `output_report_id` 开始，长度为 1 至 `output_bytes` 字节。夹具精确匹配脚本递交的字节，Windows 补零发生在真机传输层。有效输入从 `input_report_id` 开始，长度恰为 `input_bytes`。一次查询选取第一个被匹配函数接受的回复，该交换内的其余候选随本次查询丢弃。
 
 ## 用例顺序和故障复现
 
@@ -86,7 +96,7 @@ cargo run --locked -p rigpanel-cli -- plugin watch plugins/examples/pureaural-de
 
 准备后的写入只发送目标值。`encode` 需生成 1–32 帧，写回调发送的帧须与预编码结果按序相同，每帧恰好一次。写入后再次读同一能力，返回的标准设置值须等于 `write`，比较标记也须与首次读取一致。最后检查预期交换已全部消费且没有发生未预期的 I/O。原值的预编码是可写性检查，夹具的成功路径到写后读回结束。
 
-固件用例先运行 `read`，再用独立的 Luau VM 和假 HID 序列运行 `inspect`。插件省略 `inspect` 导出时，宿主改用 `read`。`inspect` 必须返回 `before` 中的固件版本，并完成该会话的全部预期报文交换。仓库示例先过滤一帧无关回复再读取固件，音量和增益用例按「读初值 → 查询固件兼容性 → 发送目标值 → 写后读取」的顺序运行。[仓库示例夹具](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-demo.fixture.json)
+固件用例先运行 `read`，再用独立的 Luau VM 和假 HID 序列运行 `inspect`。插件省略 `inspect` 导出时，宿主改用 `read`。`inspect` 必须返回 `before` 中的固件版本，并完成该会话的全部预期报文交换。仓库示例先过滤一帧无关回复再读取固件，音量和增益用例按「读初值 → 查询固件兼容性 → 发送目标值 → 写后读取」的顺序运行。[仓库示例夹具](#源码参考)
 
 | 场景 | 写法和期望 |
 | --- | --- |
@@ -98,7 +108,7 @@ cargo run --locked -p rigpanel-cli -- plugin watch plugins/examples/pureaural-de
 
 `reject` 仅断言值域和预编码边界。其他故障用独立夹具或专用测试包，在外部断言 CLI 非零退出、失败能力、阶段和错误码。所有用例连同 `inspect` 共用 worker 内 3400 ms 截止时间，单次 Luau VM 堆上限为 16 MiB，宿主另有 8 秒离线监督预算。某个用例耗尽共享期限后，后续用例也可能超时。
 
-假 HID 使用固定绑定，传输层的 `send` 匹配预期字节时返回成功。拔插、睡眠和唤醒、多机归属、Windows HID I/O 与发送超时、宿主提交结果、会话授权、真实固件策略和音频效果适用宿主集成测试或独立实机验收。真实外部操作目前限 PureAural `3302:4322` 的已核验控制集合、固件读取、设备音量和输出增益。返回值须符合 Rust 独立解码结果，比较标记须省略，写入还要求已核验的 `0.5` 固件及 Rust 策略认可的报文。其他型号和能力可先做静态发现和离线验证。[实物测试指南](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md#luau-外部插件-windows-真机复验)
+假 HID 使用固定绑定，传输层的 `send` 匹配预期字节时返回成功。拔插、睡眠和唤醒、多机归属、Windows HID I/O 与发送超时、宿主提交结果、会话授权、真实固件策略和音频效果适用宿主集成测试或独立实机验收。真实外部操作目前限 PureAural `3302:4322` 的已核验控制集合、固件读取、设备音量和输出增益。返回值须符合 Rust 独立解码结果，比较标记须省略，写入还要求已核验的 `0.5` 固件及 Rust 策略认可的报文。其他型号和能力可先做静态发现和离线验证。
 
 ## 按错误排查
 
@@ -122,7 +132,16 @@ cargo run --locked -p rigpanel-cli -- plugin watch plugins/examples/pureaural-de
 
 ### 资源 `ResourceError`
 
-`plugin check` 在初始化 Luau 前校验声明的预设库并解码设备静图。桌面读取资源时也会校验，图像无法显示时会回退为线稿。检查清单声明、静态 PNG / WebP 文件、单边最大 2048 像素及总计最多 2,097,152 像素。平台向桌面返回 `InvalidPreset` 以报告预设库错误。
+`plugin check` 在初始化 Luau 前对显式声明的 `device_image` 和 `eq_presets` 做预检。资源不合格时 CLI 退出 `1`，可按 stderr 文案定位。设备页加载图片失败时，卡片回退到内置图（如有）或设备类别线稿。预设库错误报告为 `InvalidPreset`。[包内资源规则](Manifest-and-Packaging#设备图和预设库)
+
+| 预检错误 | CLI 提示与排查 |
+| --- | --- |
+| `InvalidImage` | 「包内设备图的格式、静态帧或尺寸不符合要求」。使用静态 PNG 或 WebP，单边至多 2048 像素，总计至多 2,097,152 像素。 |
+| `ImageDecode` | 「无法在规定的内存上限内完整解码包内设备图」。重新导出图片，检查像素流是否损坏。完整解码后的 RGBA8 像素数据至多 8 MiB。 |
+| `EqPresets` | 「包内均衡器预设不符合要求」，括号里给出具体原因，参照下表检查。 |
+| `TimedOut` | 资源预检用完 worker 的共享时间预算时，CLI 沿用「Luau 模块检查失败（TimedOut）」提示。可用更小的图片或预设库复查。 |
+
+预设库依次校验文件大小、结构和版本、预设数量、PEQ 能力、采样率、文字及曲线。
 
 | 错误 | 排查 |
 | --- | --- |
@@ -130,8 +149,6 @@ cargo run --locked -p rigpanel-cli -- plugin watch plugins/examples/pureaural-de
 | `UnsupportedPeq` / `SampleRateMismatch` | 声明 `audio.eq.peq`，库的 `sample_rate_hz` 与清单 `eq_sample_rate_hz` 一致。 |
 | `InvalidPresetText` / `DuplicatePresetName` | 名称须非空，最多 48 字符，说明最多 240 字符。去除首尾空白和控制字符，按小写比较时每个名称须唯一。 |
 | `InvalidCurve` | 检查十段、总增益和每段值域，并确认每段 `2 × frequency_hz < sample_rate_hz`。 |
-
-预设的各项校验按文件大小、结构和版本、预设数量、PEQ 能力、采样率、文字及曲线的先后顺序执行。
 
 ### 管理层 `ManagementError`
 
@@ -161,21 +178,23 @@ cargo run --locked -p rigpanel-cli -- plugin watch plugins/examples/pureaural-de
 | `WorkerFailed` / `WorkerIo` / `WorkerExited` / `UnsupportedPlatform` | 使用受支持的 Windows 环境，检查运行版本和失败阶段。必要时用最小合成夹具复现 worker 问题。 |
 | `SettingsStorage` / `InvalidPreset` / `DuplicatePreset` / `PresetNotFound` / `PresetSource` | 核对预设来源、本地目录权限、名称和曲线。插件包内预设优先对照上节的结构规则。 |
 
-实机写入遇超时、读回不符或 worker 退出时，设备可能已经应用设置。先确保原操作结束，再用新的会话读取状态并由操作者决定下一步。[实机写入生命周期](https://github.com/IZRINO/RigPanel/blob/main/docs/architecture.md#写操作生命周期)
+实机写入遇超时、读回不符或 worker 退出时，设备可能已经应用设置。先确保原操作结束，再用新的会话读取状态并由操作者决定下一步。
 
 ## 离线发布检查
 
-- 用预备发布的确切文件跑 `plugin check` 与 `plugin test`，记录插件版本、`content_sha256`、各项用例结果。至少覆盖已声明能力的成功读取、写入和读回，以及适用的边界值、错类型、错报文和超时。修改包后以新产物重跑。[项目离线测试流程](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md#luau-插件离线验证)
-- 在隔离的 `LOCALAPPDATA` 中验证导入、`scan` 和同 ID 替换。带图片或预设的包用桌面确认实际渲染、曲线预览与权限状态。用独立的测试环境核对授权、撤销和版本变化后需要重新授权。[桌面合成烟测](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md#windows-桌面合成烟测) · [外部插件验证步骤](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md#luau-外部插件-windows-真机复验)
-- 发布说明列出已核对的型号、连接模式、型号级 VID/PID、固件、Windows 构建、测试步骤和结果。标明实机待验证项。计划交付实机操作时，另行验证目标归属、读取、授权写回与恢复，并分别验收基础播放、采集和退出 RigPanel 后的连续性。保持独立测试环境的系统驱动、服务和默认音频路由，实机写入仅针对已核验、已授权的专用目标。[真机复验与公开记录](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md#luau-外部插件-windows-真机复验) · [PureAural 写入验收](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md#pureaural-写入验收)
-- 公开夹具使用合成报文和数据。公开材料仅保留型号级证据，删去设备实例路径与实例串、序列号、端点 GUID、连接代次、录音、设备日志、账户路径、凭据及未获准公开的厂商数据。提交故障报告时优先附最小合成复现、命令、版本、失败阶段和错误码。[设备证据规范](https://github.com/IZRINO/RigPanel/blob/main/docs/plugin-development.md#新增设备--新增写能力-sop) · [连接代次约定](https://github.com/IZRINO/RigPanel/blob/main/docs/architecture.md#四层控制面)
+- 用预备发布的确切文件跑 `plugin check` 与 `plugin test`，记录插件版本、`content_sha256`、各项用例结果。至少覆盖已声明能力的成功读取、写入和读回，以及适用的边界值、错类型、错报文和超时。修改包后以新产物重跑。
+- 在隔离的 `LOCALAPPDATA` 中验证导入、`scan` 和同 ID 替换。带图片或预设的包用桌面确认实际渲染、曲线预览与权限状态。核对授权、撤销和版本变化后的重新授权。
+- 发布说明列出已核对的型号、连接模式、型号级 VID/PID、固件、Windows 构建、测试步骤和结果。标明实机待验证项。计划交付实机操作时，另行验证目标归属、读取、授权写回与恢复，并分别验收基础播放、采集和退出 RigPanel 后的连续性。保持独立测试环境的系统驱动、服务和默认音频路由，实机写入仅针对已核验、已授权的专用目标。
+- 公开夹具使用合成报文和数据。公开材料仅保留型号级证据，删去设备实例路径与实例串、序列号、端点 GUID、连接代次、录音、设备日志、账户路径、凭据及未获准公开的厂商数据。提交故障报告时优先附最小合成复现、命令、版本、失败阶段和错误码。
 
 ## 源码参考
 
-- [CLI 参数和命令分发](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/main.rs) · [离线命令和结果输出](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/plugin.rs) · [CLI 故障测试](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/tests/plugin.rs)
+- [CLI 参数和命令分发](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/main.rs) · [离线命令和结果输出](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/plugin.rs) · [保存后重跑](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/plugin/watch.rs) · [HID 集合枚举命令](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/hid.rs) · [CLI 故障测试](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/tests/plugin.rs)
 - [夹具解析、执行与失败阶段](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/plugin_management/offline.rs) · [模拟 HID 的报文匹配](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/transport.rs)
+- [仓库示例夹具](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-demo.fixture.json) · [桌面调试输出的会话状态](https://github.com/IZRINO/RigPanel/blob/main/crates/desktop/src/panel/debug_output.rs) · [桌面调试抽屉与复制操作](https://github.com/IZRINO/RigPanel/blob/main/crates/desktop/src/panel/debug_output/view.rs)
 - [标准值、约束和能力错误](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-api/src/schema.rs) · [能力清单校验](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-api/src/manifest.rs)
 - [Luau 回调和报告边界](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/runtime.rs) · [适配器读写与设备检查](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/adapter.rs) · [Luau 执行限额](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/lib.rs)
 - [设备发现、授权和 worker 错误](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/lib.rs) · [设置读取权限](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/controls.rs) · [外部插件的授权和实机策略](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/external.rs)
 - [包加载、指纹和资源路径](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/loader.rs) · [插件管理和错误映射](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/plugin_management.rs)
 - [图像预检和预设校验](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/resources.rs) · [资源错误映射](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/package_resources.rs) · [桌面图像回退](https://github.com/IZRINO/RigPanel/blob/main/crates/desktop/src/panel/illustrations.rs) · [实机错误文案](https://github.com/IZRINO/RigPanel/blob/main/crates/presentation/src/lib.rs)
+- [项目测试指南](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md) · [插件开发与设备证据](https://github.com/IZRINO/RigPanel/blob/main/docs/plugin-development.md) · [实机写入架构](https://github.com/IZRINO/RigPanel/blob/main/docs/architecture.md) · [ADR 0007 诊断数据边界](https://github.com/IZRINO/RigPanel/blob/main/docs/adr/0007-offline-plugin-diagnostics.md)
