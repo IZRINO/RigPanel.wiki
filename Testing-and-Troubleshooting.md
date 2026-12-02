@@ -8,8 +8,10 @@
 
 | 参数 | 用途与前置条件 |
 | --- | --- |
-| `plugin check <包路径>` | 校验 `.rgp.luau` 或 `.rgp` 的格式、清单和 Luau 模块初始化。通过时输出 `plugin_id`、`content_sha256` 和声明能力。 |
-| `plugin test <包路径> --fixture <JSON 路径>` | 在假 HID 会话运行各项用例，逐项输出通过或失败。任一用例失败时退出码非零。 |
+| `plugin check <包路径> [--log-level <级别>]` | 校验 `.rgp.luau` 或 `.rgp` 的格式、清单、已声明资源和 Luau 模块。通过时输出 `plugin_id`、`content_sha256` 和声明能力。 |
+| `plugin test <包路径> --fixture <JSON 路径> [--trace] [--log-level <级别>]` | 在假 HID 会话运行用例，逐项输出通过或失败。 |
+| `plugin watch <包路径> [--fixture <JSON 路径>] [--no-trace] [--log-level <级别>]` | 在 Windows 上监听所选文件，保存后重跑离线校验及可选的夹具测试。 |
+| `hid list [--toml]` | 只读枚举 Windows HID 顶级集合，可输出清单候选片段。[枚举和复制条件](Manifest-and-Packaging#只读枚举-hid-集合) |
 | `scan` | 枚举 Windows 设备并列出静态校验通过的本地插件及在线、授权状态。外部条目还显示 `content_sha256`、声明能力及是否支持设备检查（`inspect`），设备离线时仍可列出。 |
 | `install <插件 ID>` | 为随附插件授予设备检查权限。首次启用需要连接匹配设备。 |
 | `install <插件 ID> --sha256 <内容指纹>` | 为当前用户的指定外部包授予 `inspect`。使用从 `scan` 核对过的 `content_sha256`，即 64 个小写十六进制字符。首次启用需要宿主支持该包至少一项实机操作，且有匹配设备在线。 |
@@ -21,6 +23,31 @@
 存放包（stage）用桌面「插件管理」导入，或把普通 `.rgp.luau` / `.rgp` 文件放入 `%LOCALAPPDATA%\RigPanel\plugins\`，再运行 `scan`。授权（authorize）用表中的 `install` 与 `grant-read`。命令输出里的「已安装」表示当前版本已获设备检查授权。要删除包文件，可使用桌面「插件管理」的删除操作，该操作先撤销授权再删文件。桌面的撤销设置权限操作仅涉及 `read`、`adjust` 和 `onboard`。真实写入从桌面确认对应权限后发起。
 
 更改一行注释、换行或重新打包造成字节变化时，重新检查、扫描并核对新指纹，再授予需要的权限。`install --sha256` 接收由 `check` 或 `scan` 输出的 `content_sha256`，这个指纹覆盖清单、脚本、资源及分发包原始字节。[清单与打包](Manifest-and-Packaging)
+
+## 日志与 HID Trace
+
+在仓库根目录运行下面的示例，可把日志采集阈值设为 `debug`，并为夹具测试开启 HID Trace。
+
+```powershell
+cargo run --locked -p rigpanel-cli -- plugin check plugins/examples/pureaural-demo.rgp.luau --log-level debug
+cargo run --locked -p rigpanel-cli -- plugin test plugins/examples/pureaural-demo.rgp.luau --fixture plugins/examples/pureaural-demo.fixture.json --trace --log-level debug
+```
+
+`check` 和 `test` 默认采集 `info` 及以上的 `rigpanel.log` 消息。用 `--log-level` 设置最低采集级别，取值为 `trace`、`debug`、`info`、`warn`、`error`。`--log-level trace` 采集全部日志等级，`test --trace` 独立开启假 HID 时间轴。[Luau 日志 API](Luau-API-and-Sandbox#离线日志)
+
+校验摘要与逐项测试结果走 stdout。日志、可用的 Luau 源码行和调用栈、HID Trace 走 stderr。时间轴显示查询、发送、候选输入的匹配结果和首个报文差异，报告 ID 在偏移 `0`。达到诊断预算上限时会标记为截断。校验和测试成功退出 `0`，失败退出 `1`。
+
+离线诊断中的自由文本和报文字节仅供本地排查。公开故障报告使用最小合成夹具和已核对的型号级信息。[诊断数据边界](https://github.com/IZRINO/RigPanel/blob/main/docs/adr/0007-offline-plugin-diagnostics.md)
+
+## 保存后自动重跑
+
+```powershell
+cargo run --locked -p rigpanel-cli -- plugin watch plugins/examples/pureaural-demo.rgp.luau --fixture plugins/examples/pureaural-demo.fixture.json
+```
+
+`watch` 启动即运行一轮。只提供包路径时，每轮仅运行 `check`。指定 `--fixture` 时同时监听包和夹具，每轮冻结两份文件的字节，`check` 通过后用同一份包运行 `test`。运行中的文件变更合并到下一轮。直接保存、原子替换、移除和重建后，默认在最后一次目标文件变更 300 ms 后重跑。单轮读取、校验或测试失败后继续监听。
+
+`watch` 默认从 `debug` 采集日志。带夹具时默认开启 HID Trace，可用 `--no-trace` 关闭。输出沿用 `check` 和 `test` 的约定。按 Ctrl+C 停止调度并回收本轮 worker，回收成功时退出 `0`。监听发生终止性错误或回收待确认时退出 `1`。[项目测试指南](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md#luau-插件离线验证)
 
 ## 夹具格式
 
@@ -95,7 +122,7 @@
 
 ### 资源 `ResourceError`
 
-离线命令检查声明的资源路径和条目存在性。桌面读取资源时预检与解码图像，并校验预设库。图像无法显示时会回退为线稿。检查清单声明、静态 PNG / WebP 文件、单边最大 2048 像素及总计最多 2,097,152 像素。平台向桌面返回 `InvalidPreset` 以报告预设库错误。
+`plugin check` 在初始化 Luau 前校验声明的预设库并解码设备静图。桌面读取资源时也会校验，图像无法显示时会回退为线稿。检查清单声明、静态 PNG / WebP 文件、单边最大 2048 像素及总计最多 2,097,152 像素。平台向桌面返回 `InvalidPreset` 以报告预设库错误。
 
 | 错误 | 排查 |
 | --- | --- |

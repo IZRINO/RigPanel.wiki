@@ -103,10 +103,10 @@ return plugin
 
 ```powershell
 cargo run --locked -p rigpanel-cli -- plugin check .\demo.rgp.luau
-cargo run --locked -p rigpanel-cli -- plugin test .\demo.rgp.luau --fixture .\demo.fixture.json
+cargo run --locked -p rigpanel-cli -- plugin test .\demo.rgp.luau --fixture .\demo.fixture.json --trace
 ```
 
-`check` 初始化模块并列出 `plugin_id`、`content_sha256` 和声明能力。对路径 B 应看到 `example.wiki-demo` 和 `device.firmware_version`。`test` 用假 HID 跑回调，成功时显示 `device.firmware_version：通过`，退出码为 `0`。
+`check` 初始化模块并列出 `plugin_id`、`content_sha256` 和声明能力。对路径 B 应看到 `example.wiki-demo` 和 `device.firmware_version`。`test` 用假 HID 跑回调，成功时显示 `device.firmware_version：通过`，退出码为 `0`。`--trace` 在 stderr 显示本次假 HID 时间轴。[日志与 HID Trace](Testing-and-Troubleshooting#日志与-hid-trace) · [保存后自动重跑](Testing-and-Troubleshooting#保存后自动重跑)
 
 ## 在桌面导入和测试
 

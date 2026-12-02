@@ -53,6 +53,19 @@ presets/demo.json
 
 外部清单若包含 `scope`、`atomic_unit` 或 `evidence`，会因未知字段而被拒绝。宿主固定以物理设备作为能力的作用域和原子单元，证据引用为 `None`。请把型号级协议证据放在插件开发记录中。设备操作还须通过宿主可信策略和对应授权，能力声明只决定静态描述和值约束。
 
+## 只读枚举 HID 集合
+
+```powershell
+cargo run --locked -p rigpanel-cli -- hid list
+cargo run --locked -p rigpanel-cli -- hid list --toml
+```
+
+Windows 上，`hid list` 使用零访问权限的描述符句柄读取 HID 顶级集合元数据。普通输出按型号和集合字段合并计数，显示 VID/PID、接口号、UsagePage/Usage、报告长度和已证实的报告 ID。缺少证据的字段显示未知，多 ID 的方向列出已证实的 ID。
+
+`--toml` 在 stdout 输出可独立复制的 `[match]` 和 `[hid]` 片段。生成片段需要证实 USB 父链、VID/PID、接口号、UsagePage/Usage，以及输入和输出方向各自的报告长度和唯一报告 ID。证实 USB 父链时填写 `connection = "usb"`。报告长度包含报告 ID 所在字节，字段须符合上表约束。证据不全的条目及原因走 stderr。
+
+每组片段对应一组清单候选字段，复制前仍需核对集合用途和实际协议。枚举完成时退出 `0`（含没有集合或可复制片段的情况）。枚举整体失败、平台不支持或参数无效时退出 `1`。[HID 只读验收](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md#hid-集合只读复验)
+
 ## 设备图和预设库
 
 `device_image` 指向 `assets/` 中的 `.png` 或 `.webp`，`eq_presets` 指向 `presets/` 中的 `.json`。可用子目录，声明须逐字符匹配一个实际文件条目。声明路径违反规则或指向缺失条目时，静态加载会拒绝整个包。合法路径上的字节随包保留，桌面按插件 ID 和指纹复查后读取。

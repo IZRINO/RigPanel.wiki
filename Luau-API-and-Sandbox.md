@@ -65,6 +65,16 @@ HID 方法使用点调用，如 `hid.query(request, matches)`。`encode` 和 `wr
 
 返回从 `1` 开始的五个有符号 32 位 Q2.30 整数，依次为 `b0, b1, b2, -a1, -a2`。归一化系数乘 `2^30` 后取最近整数，恰好一半时向正无穷舍入。溢出或量化后极点落在单位圆上或圆外产生 `UnsafeWrite`。协议报文的字节顺序、全局增益和发送序列由适配器负责。[DSP 实现][settings]
 
+## 离线日志
+
+模块初始化和各个回调都可调用 `rigpanel.log(level: RigPanelLogLevel, message: string) → ()`。
+
+```luau
+rigpanel.log("debug", "进入固件读取回调")
+```
+
+等级按优先级从低到高为 `trace`、`debug`、`info`、`warn`、`error`，必须小写。消息须为 Luau 字符串。宿主先校验两个参数，再按离线采集阈值过滤。实机执行时只校验参数。日志按 UTF-8 字符边界裁剪并转义控制字符。[Luau 类型声明][types] · [CLI 采集级别与输出](Testing-and-Troubleshooting#日志与-hid-trace)
+
 ## 沙箱与时间预算
 
 模块以 Luau 文本加载。全局环境、标准库表、`rigpanel`、`rigpanel.dsp`、`rigpanel.hid` 和活动的 `hid` 表均只读。脚本可使用局部状态。可用标准库为 `bit32`、`buffer`、`math`、`string`、`table`、`utf8`。基础全局白名单为 `_G`、`_VERSION`、`assert`、`error`、`getmetatable`、`ipairs`、`next`、`pairs`、`rawequal`、`rawget`、`rawlen`、`rawset`、`select`、`setmetatable`、`tonumber`、`tostring`、`type`、`typeof`、`unpack`，外加宿主提供的 `rigpanel`。[运行时][runtime] · [沙箱回归测试][runtime-tests]
