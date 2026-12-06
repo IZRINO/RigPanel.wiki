@@ -31,7 +31,7 @@ cargo run --locked -p rigpanel-cli -- hid list --toml
 
 ## 路径 B · 手写一个单文件插件
 
-把以下内容保存为 `demo.rgp.luau`。用 UTF-8 无 BOM，第一行直接写 `--[[rigpanel`。这里用清单 v1，打包页会把它升级到 v2。`read` 发起一次模拟的固件查询。设备检查（`inspect`）默认复用 `read`，只读插件也要导出 `encode`，这里返回 `unsupported_operation`。[回调契约](Luau-API-and-Sandbox)
+把以下内容保存为 `demo.rgp.luau`。用 UTF-8 无 BOM，第一行直接写 `--[[rigpanel`。这里用清单 v1，打包页会把它升级到 v2。`read` 发起一次模拟的固件查询。设备检查（`inspect`）默认复用 `read`。清单 v1 和 v2 要求只读插件也导出 `encode`，这里返回 `unsupported_operation`。[回调契约](Luau-API-and-Sandbox)
 
 ```luau
 --[[rigpanel
@@ -135,6 +135,24 @@ cargo run --locked -p rigpanel-cli -- plugin watch .\demo.rgp.luau --fixture .\d
 
 用同一份脚本和夹具可继续打包含 EQ 预设的 `.rgp`。需要写入断言时，参考页底的 PureAural 示例。[打包步骤](Manifest-and-Packaging#将快速入门示例打成-v2-zip)
 
+## 浏览插件源与选装
+
+在「我的设备」打开「插件 → 插件源」，从「可选装的插件」查看匹配设备的候选。取消勾选「只看匹配的设备」可浏览全部条目。官方源需要含正式签名公钥的宿主构建。
+
+选择兼容版本，点「下载并预览」，核对来源、插件 ID、目标和完整 SHA-256，再点「确认导入」。安装包附有已验签的本地快照时，可对相应条目点「离线预览」。实机权限在导入后单独确认。已安装版本从本机离线运行，更新需再次确认。
+
+## 参考 v3 示例与授权社区直通
+
+仓库中的 `plugins/examples/pureaural-peq-direct` 提供清单 v3、Luau 源码和夹具生成脚本。示例将标准 PEQ 和只读的 `setting.peq_preset_index` 放在同一包，随包曲线为合成预设。可先用页底的成品包和 JSON 夹具做离线验证。
+
+在对应实物上调试直通时，可在「插件管理」选中已导入的包，点「授权社区直通」，核对目标 HID 集合、完整 SHA-256 和勾选的操作范围。`hid.query` 先发送输出报告，读取也可能改变设备状态。只读核对预设编号可授予 `read`，应用 PEQ 还需授予 `onboard`。
+
+也可在交互终端授权。下面用 `$contentSha256` 保存 `plugin check` 所示的完整 `content_sha256`。核对终端列出的授权内容后，输入 `DIRECT` 并按回车确认。
+
+```powershell
+cargo run --locked -p rigpanel-cli -- grant-direct example.pureaural-peq-direct --sha256 $contentSha256 --allow read
+```
+
 ## 源码参考
 
 - [桌面插件管理](https://github.com/IZRINO/RigPanel/blob/main/crates/desktop/src/panel/plugin_management.rs) · [桌面界面](https://github.com/IZRINO/RigPanel/blob/main/crates/desktop/src/panel/plugin_management/view.rs)
@@ -143,3 +161,6 @@ cargo run --locked -p rigpanel-cli -- plugin watch .\demo.rgp.luau --fixture .\d
 - [CLI 离线命令](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/plugin.rs) · [HID 集合枚举](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/hid.rs) · [安装包文件清单](https://github.com/IZRINO/RigPanel/blob/main/installer/rigpanel.iss)
 - [类型声明](https://github.com/IZRINO/RigPanel/blob/main/docs/rigpanel.d.luau) · [Luau Language Server 扩展配置](https://github.com/JohnnyMorganz/luau-lsp/blob/main/editors/code/package.json)
 - [PureAural 示例插件](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-demo.rgp.luau) · [示例夹具](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-demo.fixture.json)
+- [PureAural v3 示例清单](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-peq-direct/manifest.toml) · [Luau 源码](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-peq-direct/plugin.luau) · [夹具生成脚本](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-peq-direct/build-fixture.py)
+- [PureAural v3 成品包](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-peq-direct.rgp) · [v2 离线夹具](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-peq-direct.fixture.json)
+- [插件源界面](https://github.com/IZRINO/RigPanel/blob/main/crates/desktop/src/panel/plugin_management/view/source_view.rs) · [社区直通 CLI 授权](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/direct.rs)

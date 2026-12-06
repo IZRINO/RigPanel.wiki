@@ -17,13 +17,13 @@ presets/demo.json
 
 ## TOML 字段
 
-清单、`[match]`、`[hid]` 和能力项都会拒绝未知字段。两种包格式均支持清单 v1 和 v2。`schema_version = 1` 要求省略 `version`、`device_image` 和 `eq_presets`。`schema_version = 2` 要求填写 `version`，资源声明限 ZIP。
+清单、`[match]`、`[hid]`、能力项及专属设置均拒绝未知字段。两种包格式均支持清单 v1、v2 和 v3。v1 须省略 `version`、`device_image`、`eq_presets` 和 `settings`。v2 增加分发版本与 ZIP 资源声明，v3 在此基础上增加 `[[settings]]`。
 
 | 顶层键 | 要求与取值 |
 | --- | --- |
-| `schema_version` | 必填整数，`1` 或 `2`。 |
+| `schema_version` | 必填整数，`1`、`2` 或 `3`。 |
 | `grant_version` | 必填整数，`1–65535`，参与授权校验。能力范围扩大时递增。 |
-| `version` | v2 必填字符串，前后无空白，最多 128 个 UTF-8 字节且无控制字符，至少有一个非空白字符。可用 `1.0.0` 之类的版本文字。 |
+| `version` | v2 和 v3 必填字符串，前后无空白，最多 128 个 UTF-8 字节且无控制字符，至少有一个非空白字符。可用 `1.0.0` 之类的版本文字。 |
 | `plugin_id` | 必填，1–80 字节，只允许 `a`–`z`、`0`–`9`、`.`、`_`、`-`。首尾不能是点，首个点前不能为 `con`、`prn`、`aux`、`nul`、`com0`–`com9` 或 `lpt0`–`lpt9`。随附插件 ID 保留，安装目录内同 ID 的多个外部包会一并被拒绝。 |
 | `device`、`short_name` | 必填字符串，分别为设备名和短名。各最多 128 个 UTF-8 字节，至少有一个非空白字符且无控制字符。 |
 | `category` | 必填，`dac_amp`、`audio_box`、`mouse`、`keyboard`。 |
@@ -31,8 +31,9 @@ presets/demo.json
 | `match` | 必填表，写作 `[match]`。`vid` 为 `1–65535`，`pid` 为 `0–65535`。`connection` 只接受 `usb`、`usb_type_c`、`usb_type_c_audio_box`。 |
 | `hid` | 必填表，写作 `[hid]`。`interface`、`input_report_id`、`output_report_id` 为 `0–255`。`usage_page`、`usage` 为 `1–65535`。`input_bytes`、`output_bytes` 为 `1–4096`，声明报告总长度，报告的第一字节为 ID。 |
 | `eq_sample_rate_hz` | 可选整数 `1–4294967295`，单位 Hz。声明预设库时必须填写并与库内采样率相等。 |
-| `device_image`、`eq_presets` | v2 ZIP 中可选的字符串，值为下文规定的归档内路径。省略时分别无插件设备图、无插件附带预设。 |
-| `capabilities` | 必填，1–9 项，ID 不可重复。可写 `[[capabilities]]` 数组表或顶层 `capabilities = [...]`。 |
+| `device_image`、`eq_presets` | v2 和 v3 ZIP 中可选的字符串，值为下文规定的归档内路径。省略时分别无插件设备图、无插件附带预设。 |
+| `capabilities` | 标准能力，最多 9 项，ID 不可重复。可写 `[[capabilities]]` 数组表或顶层 `capabilities = [...]`。v1 和 v2 至少声明一项。 |
+| `settings` | v3 插件专属设置，最多 8 项。v3 的 `capabilities` 和 `settings` 各自可省略，合计至少声明一项。v1 和 v2 拒绝 `settings`，包括空数组。 |
 
 每项能力必填 `id`、`type`、`access`、`readback`。`type = "integer"` 须再填 `unit`、`min`、`max`、`step`。整数需满足 `min <= max`、`step > 0`，实际值在闭区间内且 `(值 - min) % step == 0`。`type = "choice"` 须再填 `values`，提供 1–5 个互不重复的标准值，可选其中一部分。其余类型只填四个必填键。通用单位还定义了 `count` 和 `permille`，外部整数能力按下表使用各自的标准单位。
 
@@ -51,7 +52,38 @@ presets/demo.json
 
 `access = "read"` 表示 `Read + Inspect`，也可写作 `["read"]`。`"adjust"` 和 `"onboard"` 在读取之外分别声明 `Write + Adjust` 和 `Write + Onboard`，也可写作 `["read", "adjust"]` 和 `["read", "onboard"]`，两元素顺序任意。`readback` 必填，接受 `exact` 或 `unavailable`，可写能力必须用 `exact`。外部清单支持的操作只有读取和写入。
 
-外部清单若包含 `scope`、`atomic_unit` 或 `evidence`，会因未知字段而被拒绝。宿主固定以物理设备作为能力的作用域和原子单元。请把型号级协议证据放在插件开发记录中。设备操作还须通过宿主可信策略和对应授权，能力声明只决定静态描述和值约束。
+外部清单若包含 `scope`、`atomic_unit` 或 `evidence`，会因未知字段而被拒绝。宿主固定以物理设备作为能力的作用域和原子单元。请把型号级协议证据放在插件开发记录中。设备操作还须满足对应路径的准入、授权和物理绑定要求。[实机信任路径](Luau-API-and-Sandbox#离线和在线范围)
+
+## 清单 v3 与插件专属设置
+
+使用 `schema_version = 3` 可发布仅含专属设置的包，也可在同一包中声明标准能力与专属设置。每包最多 8 项专属设置和 4 个分组，相同 `group` 归入同组。分组按首次出现的顺序排列，组内沿用声明顺序。桌面在对应设备页的「插件专属设置」中按类型生成开关、整数输入或档位控件。
+
+| `[[settings]]` 字段 | 要求与取值 |
+| --- | --- |
+| `id` | 插件内唯一，1–32 个 ASCII 字节，首字符为 `a`–`z`，其余字符可为小写字母、数字、下划线和连字符。 |
+| `label`、`group` | 必填，分别为显示名称和分组。都须是非空单行文本，前后无空白，各最多 128 个 UTF-8 字节。禁止控制字符、Unicode 行和段分隔符及双向文本控制符。 |
+| `type = "bool"` | 值必须为布尔值。省略 `unit`、`min`、`max`、`step` 和 `values`。 |
+| `type = "integer"` | 必填 `min`、`max`、`step`，均为有符号 32 位整数，要求 `min <= max` 且 `step > 0`。合法值从 `min` 起按步长排列且不超过 `max`。`unit` 可省略，默认 `count`，也可填 `percent`、`permille` 或 `decibel`。首版禁用 `half_decibel`，省略 `values`。 |
+| `type = "choice"` | 必填 `values`，包含 1–8 个 `{ id, label }` 档位，省略 `unit`、`min`、`max`、`step`。档位 ID 在该设置内唯一，ID 和标签沿用上面的字符与长度要求。可用 `values = [{ id = "music", label = "音乐" }]`。回调与读回比较均使用档位 ID。 |
+| `access` | 必填字符串，三选一。`"read"` 为只读，`"adjust"` 可读且声明调节写入，`"onboard"` 可读且声明板载写入。可写项仍须有相应的实机授权。 |
+| `readback` | 必填，所有专属设置均须填 `"exact"`。 |
+
+PureAural v3 混合示例声明了标准 PEQ 和以下只读整数。Luau 以 `setting.peq_preset_index` 读取设备回报的编号，桌面显示该值。[第一个插件](Quickstart-First-Plugin)
+
+```toml
+[[settings]]
+id = "peq_preset_index"
+label = "设备回报的 PEQ 预设编号"
+group = "均衡器"
+type = "integer"
+min = 0
+max = 255
+step = 1
+access = "read"
+readback = "exact"
+```
+
+v3 包只有在任一标准能力或专属设置可写时才必须导出 `encode`。v1 和 v2 包沿用原有导出校验，仍须提供 `encode`。[Luau 模块导出](Luau-API-and-Sandbox#模块导出)
 
 ## 只读枚举 HID 集合
 
@@ -74,7 +106,7 @@ Windows 上，`hid list` 使用零访问权限的描述符句柄读取 HID 顶�
 
 设备图接受单帧 PNG 和 WebP，建议用透明背景。宽、高各为 `1–2048` 像素，面积至多 `2,097,152` 像素。预检拒绝 APNG 和动画 WebP，读 PNG 时移去 `iCCP`、`iTXt`、`tEXt` 和 `zTXt` 块。发现和导入沿用包结构与声明路径校验。设备页加载图片失败时，卡片回退到内置图（如有）或设备类别线稿，桌面尺寸检查允许宽高对调。
 
-v1 ZIP 可以保留符合路径规则的资源文件并纳入指纹。旧查找接口依次查找 `assets/device.webp`、`assets/device.png`，桌面则读取 v2 显式声明的图片和预设。v1 设备卡显示设备类别线稿。
+v1 ZIP 可以保留符合路径规则的资源文件并纳入指纹。旧查找接口依次查找 `assets/device.webp`、`assets/device.png`，桌面读取 v2 和 v3 显式声明的图片和预设。v1 设备卡显示设备类别线稿。
 
 预设 JSON 最多 128 KiB。根对象必须有 `version: 1`、`sample_rate_hz` 和 `presets` 三个键，`presets` 含 1–64 项。每项必填 `name` 和 `curve`，可选 `description` 默认是空字符串。名称非空且最多 48 个 Unicode 标量值，说明最多 240 个，两者都须无首尾空白及控制字符。名称按 Unicode 小写判重。根对象、预设项、曲线和频段均拒绝未知键。
 
@@ -223,12 +255,13 @@ F("plugin.luau") + F(脚本)
 F(完整分发文件字节)
 ```
 
-`schema_version` 与指纹前缀里的 `v1` 各有用途。清单 v1、v2 都走上述指纹算法，旧 v1 单文件和 ZIP 的固定指纹已有兼容回归测试。包中的换行、资源、压缩内容或 ZIP 注释变化都会改变指纹，更新后须核对新指纹并重新授权。对文件直接算 SHA-256 得到的是原始文件摘要，授权比对使用 `plugin check` 输出的 `content_sha256`。
+`schema_version` 与指纹前缀里的 `v1` 各有用途。三个清单版本均使用上述算法。v1 和 v2 原包继续按原规则加载，宿主升级保留其 `content_sha256`，两种旧版均有冻结指纹的兼容回归测试。清单、脚本、资源或 ZIP 的分发字节发生变化时，须核对新指纹并重新授权。对文件直接算 SHA-256 得到的是原始文件摘要，授权比对使用 `plugin check` 输出的 `content_sha256`。
 
 ## 源码参考
 
-- 清单结构和标准值约束见 [外部清单](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-api/src/manifest.rs)、[能力值校验](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-api/src/schema.rs) 和 [设置与 PEQ](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-api/src/settings.rs)。
+- 清单和设置约束见 [外部清单](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-api/src/manifest.rs)、[专属设置](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-api/src/custom.rs)、[能力值校验](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-api/src/schema.rs) 和 [设置与 PEQ](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-api/src/settings.rs)。
 - 单文件和 ZIP 的解析、路径限制与指纹见 [包加载器](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/loader.rs) 和 [加载器回归测试](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/tests/loader.rs)。
 - 设备图与预设校验见 [资源格式](https://github.com/IZRINO/RigPanel/blob/main/crates/plugin-luau/src/resources.rs) 和 [平台资源加载](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/package_resources.rs)。
 - 授权与离线校验见 [外部包授权](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/external.rs) 和 [离线开发命令](https://github.com/IZRINO/RigPanel/blob/main/crates/platform/src/plugin_management/offline.rs)。
 - HID 枚举实现和复验步骤见 [CLI 集合枚举](https://github.com/IZRINO/RigPanel/blob/main/crates/cli/src/hid.rs) 和 [测试指南](https://github.com/IZRINO/RigPanel/blob/main/docs/testing.md)。
+- 清单 v3 的混合示例见 [PureAural PEQ 直通示例清单](https://github.com/IZRINO/RigPanel/blob/main/plugins/examples/pureaural-peq-direct/manifest.toml)。
